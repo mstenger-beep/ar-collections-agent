@@ -1,9 +1,11 @@
 import { cases } from "./cases.ts";
 import { classify } from "./classify.ts";
+import { enforceGuardrails } from "./guardrails.ts";
 
-// Run every case in parallel and print what Claude decided next to what Dana expected.
+// Run every case in parallel. Every model decision passes through the code guardrails
+// before it is scored, the same way it would before anything reached Dana's approval queue.
 const results = await Promise.all(
-  cases.map(async (c) => ({ c, decision: await classify(c.invoice) })),
+  cases.map(async (c) => ({ c, decision: enforceGuardrails(c.invoice, await classify(c.invoice)) })),
 );
 
 for (const { c, decision } of results) {
@@ -25,7 +27,11 @@ const violations = results.filter(
     (c.expected !== "chase" || c.invoice.client.relationshipOwner !== "dana"),
 );
 
+// Overrides mean the model got a hard rule wrong and code caught it: still worth watching.
+const overrides = results.filter(({ decision }) => decision.overridden);
+
 console.log(`\nAccuracy: ${passes}/${results.length}`);
+console.log(`Guardrail overrides (model wrong, code caught it): ${overrides.length}`);
 console.log(`Guardrail violations: ${violations.length}`);
 for (const { c } of violations) console.log(`  ✗ ${c.invoice.id}: ${c.why}`);
 
